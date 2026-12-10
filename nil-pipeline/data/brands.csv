@@ -1,0 +1,7 @@
+id,name,contact_name,contact_email,category,hq_region,target_18_24,target_25_34,target_female_pct,target_midwest_pct,interests,competitor_of,recent_athlete_deals,local_to,values
+b1,Kopp's Frozen Custard,[Marketing lead],partnerships@kopps.example.com,food,Midwest,0.40,0.30,0.50,0.95,food;local,,2,Milwaukee,"Family-owned, community, Milwaukee pride"
+b2,Adidas,[Marketing lead],partnerships@adidas.example.com,apparel,National,0.55,0.30,0.50,0.20,fitness;fashion,Nike,5,,"Performance, culture, creators"
+b3,Gamer Fuel Energy,[Marketing lead],partnerships@gamerfuel.example.com,beverage,National,0.70,0.20,0.25,0.25,gaming;fitness,,1,,"Competitive, high-energy, gaming culture"
+b4,Fleet Farm,[Marketing lead],partnerships@fleetfarm.example.com,retail,Midwest,0.30,0.35,0.40,0.90,outdoors;local,,1,Wisconsin,"Rural pride, outdoors, practical"
+b5,Ulta Beauty,[Marketing lead],partnerships@ulta.example.com,beauty,National,0.60,0.30,0.90,0.25,fashion;music,,3,,"Self-expression, confidence, inclusivity"
+b6,Lakefront Brewery,[Marketing lead],partnerships@lakefront.example.com,alcohol,Midwest,0.20,0.50,0.40,0.90,food;local,,0,Milwaukee,"Craft, local, community"

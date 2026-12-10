@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIL pitch review</title>
+<style>
+  :root {
+    --navy: #14213D; --paper: #F5F3EE; --card: #FBFAF7; --line: #D6D0C2;
+    --ink: #4A5568; --orange: #F28C28; --orange-text: #9A4D00;
+    --green: #1F6B45; --red: #A3312A;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+         color: var(--navy); background: var(--paper); }
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 24px;
+           background: var(--navy); color: var(--paper); flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .04em; text-transform: uppercase; }
+  header .counts { color: #C9D3E3; }
+  header .spacer { flex: 1; }
+  header label { color: #C9D3E3; }
+  header input { padding: 6px 8px; border: 0; border-radius: 4px; width: 180px; font: inherit; }
+  button { font: inherit; padding: 7px 14px; border-radius: 4px; border: 1px solid var(--navy);
+           background: var(--card); color: var(--navy); cursor: pointer; }
+  button:hover { background: #ECE8DE; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.approve { background: var(--green); border-color: var(--green); color: #fff; }
+  button.reject { background: var(--card); border-color: var(--red); color: var(--red); }
+  header button { background: transparent; color: var(--paper); border-color: #5A6A8A; }
+  main { display: grid; grid-template-columns: 400px 1fr; min-height: calc(100vh - 56px); }
+  nav { border-right: 1px solid var(--line); background: var(--card); }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 6px; }
+  .tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 10px 4px;
+                 white-space: nowrap; font-size: 14px;
+                 border-bottom: 3px solid transparent; }
+  .tabs button[aria-selected="true"] { border-bottom-color: var(--orange); font-weight: 700; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li button.item { width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line);
+                   border-radius: 0; background: none; padding: 12px 16px; display: grid;
+                   grid-template-columns: 44px 1fr; gap: 2px 10px; }
+  li button.item[aria-current="true"] { background: #EFEBE1; box-shadow: inset 4px 0 0 var(--orange); }
+  .score { grid-row: span 2; font-size: 22px; font-weight: 700; }
+  .who { font-weight: 600; }
+  .meta { color: var(--ink); font-size: 13px; }
+  .empty { padding: 24px 16px; color: var(--ink); }
+  section#detail { padding: 24px 32px; max-width: 980px; }
+  .status { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px;
+            font-weight: 600; border: 1px solid currentColor; }
+  .status.pending_review { color: var(--orange-text); }
+  .status.approved { color: var(--green); }
+  .status.rejected { color: var(--red); }
+  .status.sent, .status.sending { color: var(--navy); }
+  h2 { margin: 8px 0 4px; font-size: 24px; }
+  .reason { color: var(--ink); margin: 0 0 16px; }
+  .components { display: grid; grid-template-columns: 150px 1fr 48px; gap: 6px 12px;
+                align-items: center; margin-bottom: 20px; max-width: 560px; }
+  .bar { height: 10px; background: #E4DFD3; border-radius: 5px; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--navy); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+  label.field { display: block; font-weight: 600; margin: 14px 0 4px; }
+  input.text, textarea { width: 100%; font: inherit; padding: 10px; border: 1px solid var(--line);
+                         border-radius: 4px; background: #fff; color: var(--navy); }
+  textarea { min-height: 220px; resize: vertical; }
+  input.text:disabled, textarea:disabled { background: #F1EEE7; color: var(--ink); }
+  .actions { display: flex; gap: 10px; margin-top: 16px; align-items: center; flex-wrap: wrap; }
+  .actions input { flex: 1; min-width: 200px; }
+  .msg { margin-top: 12px; min-height: 22px; }
+  .msg.error { color: var(--red); }
+  .msg.ok { color: var(--green); }
+  .reviewed { color: var(--ink); margin-top: 6px; }
+  details { margin-top: 24px; }
+  details li { padding: 4px 0; color: var(--ink); }
+  .note { margin-top: 12px; padding: 10px 12px; background: #FFF4E6; border-left: 4px solid var(--orange); }
+</style>
+</head>
+<body>
+<header>
+  <h1>NIL pitch review</h1>
+  <span class="counts" id="counts"></span>
+  <span class="spacer"></span>
+  <label for="reviewer">Reviewer</label>
+  <input id="reviewer" placeholder="Your name" autocomplete="name">
+  <button id="refresh" type="button">Refresh</button>
+</header>
+<main>
+  <nav aria-label="Pitches">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <ul id="list"></ul>
+  </nav>
+  <section id="detail" aria-live="polite"></section>
+</main>
+<script>
+"use strict";
+const STATUS_LABEL = { pending_review: "Pending review", approved: "Approved",
+                       rejected: "Rejected", sending: "Sending", sent: "Sent" };
+const TABS = [["pending_review", "Pending"], ["approved", "Approved"],
+              ["rejected", "Rejected"], ["sent", "Sent"], ["all", "All"]];
+const COMPONENTS = [["overlap", "Audience overlap"], ["engagement", "Engagement"],
+                    ["fit", "Brand fit"], ["likelihood", "Deal likelihood"], ["value", "Est. value"]];
+let queue = [], tab = "pending_review", currentKey = null, dirty = false;
+
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid);
+  return e;
+}
+const statusOf = (q) => q.status || "pending_review";
+const visible = () => queue
+  .filter((q) => tab === "all" || statusOf(q) === tab || (tab === "sent" && statusOf(q) === "sending"))
+  .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+$("reviewer").value = localStorage.getItem("nil-reviewer") || "";
+$("reviewer").addEventListener("input", (e) => localStorage.setItem("nil-reviewer", e.target.value.trim()));
+$("refresh").addEventListener("click", () => confirmLeave() && load());
+window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
+function confirmLeave() {
+  if (!dirty) return true;
+  if (!confirm("You have unsaved edits to this pitch. Discard them?")) return false;
+  dirty = false;
+  return true;
+}
+
+async function load() {
+  const r = await fetch("/api/queue");
+  queue = await r.json();
+  if (currentKey && !queue.some((q) => q.key === currentKey)) currentKey = null;
+  if (!currentKey) currentKey = visible()[0]?.key ?? null;
+  render();
+}
+
+function render() {
+  const n = (s) => queue.filter((q) => statusOf(q) === s).length;
+  $("counts").textContent = `${n("pending_review")} pending · ${n("approved")} approved · ` +
+                            `${n("rejected")} rejected · ${n("sent")} sent · ${queue.length} total`;
+  $("tabs").replaceChildren(...TABS.map(([id, label]) => el("button", {
+    type: "button", role: "tab", "aria-selected": String(tab === id),
+    text: id === "all" ? label : `${label} (${n(id)})`,
+    onclick: () => { if (confirmLeave()) { tab = id; currentKey = visible()[0]?.key ?? null; render(); } },
+  })));
+  const items = visible();
+  $("list").replaceChildren(...(items.length ? items.map((q) => el("li", {},
+    el("button", {
+      type: "button", class: "item", "aria-current": String(q.key === currentKey),
+      onclick: () => { if (q.key !== currentKey && confirmLeave()) { currentKey = q.key; render(); } },
+    },
+      el("span", { class: "score", text: q.score ?? "–" }),
+      el("span", { class: "who", text: `${q.athlete} × ${q.brand}` }),
+      el("span", { class: "meta", text: `${STATUS_LABEL[statusOf(q)]} · week ${q.week || "?"}` }),
+    ))) : [el("li", { class: "empty", text: "No pitches here." })]));
+  renderDetail(queue.find((q) => q.key === currentKey));
+}
+
+function renderDetail(q) {
+  const box = $("detail");
+  if (!q) {
+    box.replaceChildren(el("p", { class: "empty",
+      text: queue.length ? "Select a pitch." : "The queue is empty. Run python run.py to draft pitches." }));
+    return;
+  }
+  const status = statusOf(q), editable = status === "pending_review";
+  const subject = el("input", { class: "text", id: "subject", value: q.subject });
+  const body = el("textarea", { id: "body" });
+  body.value = q.body;
+  subject.disabled = body.disabled = !editable;
+  const markDirty = () => { dirty = subject.value !== q.subject || body.value !== q.body; };
+  subject.addEventListener("input", markDirty);
+  body.addEventListener("input", markDirty);
+  const note = el("input", { class: "text", placeholder: "Note (optional, kept in history)" });
+  const msg = el("p", { class: "msg", role: "status" });
+
+  async function act(action) {
+    const reviewer = $("reviewer").value.trim();
+    if (!reviewer) { msg.className = "msg error"; msg.textContent = "Enter your name as reviewer first."; $("reviewer").focus(); return; }
+    const payload = { action, reviewer, note: note.value };
+    if (editable) { payload.subject = subject.value; payload.body = body.value; }
+    const r = await fetch(`/api/pitches/${encodeURIComponent(q.key)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!r.ok) { msg.className = "msg error"; msg.textContent = data.error || "Something went wrong."; return; }
+    dirty = false;
+    Object.assign(q, data);
+    for (const k of Object.keys(q)) if (!(k in data)) delete q[k];
+    const done = { approve: "Approved.", reject: "Rejected.", reopen: "Reopened for review.", edit: "Edits saved." }[action];
+    if (action !== "edit" && tab !== "all") currentKey = visible()[0]?.key ?? null;
+    render();
+    const m = $("detail").querySelector(".msg");
+    if (m) { m.className = "msg ok"; m.textContent = `${q.athlete} × ${q.brand}: ${done}`; }
+  }
+
+  const buttons = editable
+    ? [el("button", { type: "button", class: "approve", text: "Approve", onclick: () => act("approve") }),
+       el("button", { type: "button", class: "reject", text: "Reject", onclick: () => act("reject") }),
+       el("button", { type: "button", text: "Save edits", onclick: () => act("edit") }), note]
+    : status === "sent" ? [el("span", { class: "meta", text: "Sent pitches can't be changed." })]
+    : status === "sending" ? [el("span", { class: "meta",
+        text: "A send was started and not confirmed. Check the Sent folder, then settle it with send.py --resolve." })]
+    : [el("button", { type: "button", text: "Reopen for review", onclick: () => act("reopen") }), note];
+
+  const hist = q.history || [];
+  box.replaceChildren(...[
+    el("span", { class: `status ${status}`, text: STATUS_LABEL[status] }),
+    el("h2", { text: `${q.athlete} × ${q.brand}` }),
+    el("p", { class: "reason", text: `Score ${q.score} · ${q.fit_reasoning || ""}` }),
+    el("div", { class: "components", "aria-label": "Score components" },
+      ...COMPONENTS.flatMap(([k, label]) => {
+        const v = q.components?.[k] ?? 0;
+        return [el("span", { text: label }),
+                el("div", { class: "bar", role: "img", "aria-label": `${label} ${Math.round(v * 100)} of 100` },
+                   el("span", { style: `width:${Math.max(0, Math.min(1, v)) * 100}%` })),
+                el("span", { class: "num", text: Math.round(v * 100) })];
+      })),
+    el("label", { class: "field", for: "subject", text: "Subject" }), subject,
+    el("label", { class: "field", for: "body", text: "Email" }), body,
+    status === "approved" || status === "rejected"
+      ? el("p", { class: "note", text: "Reopen the pitch to edit it." }) : null,
+    el("div", { class: "actions" }, ...buttons),
+    q.reviewed_by ? el("p", { class: "reviewed",
+      text: `${status === "rejected" ? "Rejected" : "Approved"} by ${q.reviewed_by} on ${new Date(q.reviewed_at).toLocaleString()}` }) : null,
+    q.sent_at ? el("p", { class: "reviewed",
+      text: `Sent to ${q.sent_to || "?"} via ${q.mailer || "?"} by ${q.sent_by || "?"} on ${new Date(q.sent_at).toLocaleString()}` +
+            (q.crm_logged_at ? ` · logged to ${q.crm} CRM` : "") }) : null,
+    q.crm_error ? el("p", { class: "msg error", text: `CRM not updated: ${q.crm_error} Run send.py --retry-crm.` }) : null,
+    q.last_error && status === "approved" ? el("p", { class: "msg error",
+      text: `Last send attempt failed: ${q.last_error}` }) : null,
+    msg,
+    el("details", hist.length ? { open: "" } : {},
+      el("summary", { text: `History (${hist.length})` }),
+      el("ul", {}, ...(hist.length ? hist.slice().reverse().map((h) => el("li", {
+        text: `${new Date(h.at).toLocaleString()} · ${h.by} · ${h.action}` +
+              (h.edited ? ` (edited ${h.edited.join(", ")})` : "") + (h.note ? ` — “${h.note}”` : "") +
+              (h.to ? ` to ${h.to}` : "") + (h.error ? ` — ${h.error}` : ""),
+      })) : [el("li", { text: "No review actions yet." })]))),
+  ].filter(Boolean));
+}
+
+load().catch(() => { $("detail").replaceChildren(el("p", { class: "msg error", text: "Could not load the queue. Is review_server.py running?" })); });
+</script>
+</body>
+</html>
