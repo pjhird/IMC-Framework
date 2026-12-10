@@ -1,0 +1,4 @@
+id,name,sport,school,followers,engagement_rate,age_18_24,age_25_34,female_pct,midwest_pct,interests,existing_sponsors,persona
+a1,Marcus Reed,Football,Wisconsin,48000,0.058,0.62,0.21,0.35,0.71,fitness;gaming;food,Nike,"Hardworking lineman, community-focused, posts training and family content"
+a2,Jada Collins,Basketball,Marquette,120000,0.034,0.55,0.28,0.68,0.64,fashion;music;fitness,,"Confident guard, fashion-forward, strong female fanbase"
+a3,Tyler Novak,Baseball,UW-Milwaukee,9000,0.091,0.48,0.30,0.30,0.85,outdoors;food;local,,"Small-town pitcher, hunting and fishing content, very local following"
