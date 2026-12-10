@@ -29,7 +29,7 @@ ROOT = Path(__file__).parent
 def main() -> None:
     load_dotenv()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--llm", action="store_true", help="use Claude for fit scoring")
+    ap.add_argument("--llm", action="store_true", help="use Claude for fit scoring and pitch writing")
     ap.add_argument("--min-score", type=int, default=55)
     ap.add_argument("--top", type=int, default=3, help="max pitches per athlete per week")
     ap.add_argument("--max-per-brand", type=int, default=1,
@@ -83,7 +83,7 @@ def main() -> None:
         if per_brand[p.brand_id] >= args.max_per_brand:
             skipped["brand cap"] += 1
             continue
-        pitch = write_pitch(a, a_by_brand[p.brand_id], p)
+        pitch = write_pitch(a, a_by_brand[p.brand_id], p, use_llm=args.llm)
         pitch.week = week
         queue.append({"key": pitch.key, "score": p.score, "components": p.components,
                       "fit_reasoning": p.fit_reasoning, **pitch.model_dump(),
