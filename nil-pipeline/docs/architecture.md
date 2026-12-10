@@ -12,13 +12,13 @@
 ## Scoring
 | Component | Weight | How |
 |---|---|---|
-| Audience overlap | 35% | cosine similarity of demographic vectors |
+| Audience overlap | 35% | 1 − mean gap between demographic share vectors, scaled so a 0.4 gap scores 0 |
 | Engagement quality | 20% | engagement rate vs follower-tier benchmark |
 | Values / brand fit | 15% | LLM 1–5 rubric with written reasoning |
 | Deal likelihood | 15% | recent athlete deals, local proximity, shared interests |
 | Estimated value | 15% | projected deal size vs target |
 
-Hard filters before scoring: sponsor conflicts, prohibited categories, contacted in last 90 days.
+Hard filters before scoring: sponsor conflicts, prohibited categories (configurable by state and school in `config/nil_rules.json`), contacted in last 90 days.
 Guardrails: show fit reasoning in the review queue; cap pitches per brand across the roster.
 Improvement: log outcomes, fit logistic regression after a few hundred attempts.
 

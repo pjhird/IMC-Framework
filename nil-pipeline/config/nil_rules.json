@@ -1,0 +1,8 @@
+{
+  "_note": "Prohibited brand categories. 'default' applies to every athlete; entries under by_state and by_school are added on top for athletes in that state or school. Check each state law and school policy before relying on this list.",
+  "prohibited_categories": {
+    "default": ["alcohol", "gambling", "cannabis", "tobacco", "adult"],
+    "by_state": {},
+    "by_school": {}
+  }
+}

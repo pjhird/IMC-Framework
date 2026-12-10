@@ -1,19 +1,26 @@
 """Phase 1 runner: score every athlete-brand pair from CSVs, draft pitches
-for the top matches, and write a review queue to output/review_queue.json.
+for the top matches, and add them to the review queue in output/review_queue.json.
 
     python run.py                 # offline (heuristic fit + template pitches)
     ANTHROPIC_API_KEY=... python run.py --llm   # Claude for fit + writing
+
+Re-running is safe: each pitch is keyed by (athlete, brand, ISO week), and a
+key already in the queue is never drafted again, so reviewer edits survive.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
+from collections import Counter
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from pipeline.agents import llm_fit, write_pitch
-from pipeline.models import load_athletes, load_brands
+from pipeline.models import (iso_week, load_athletes, load_brands,
+                             load_recently_contacted, load_rules, outreach_key)
 from pipeline.scoring import heuristic_fit, score_pair
 
 ROOT = Path(__file__).parent
@@ -24,34 +31,73 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--llm", action="store_true", help="use Claude for fit scoring")
     ap.add_argument("--min-score", type=int, default=55)
-    ap.add_argument("--top", type=int, default=3, help="max pitches per athlete")
+    ap.add_argument("--top", type=int, default=3, help="max pitches per athlete per week")
+    ap.add_argument("--max-per-brand", type=int, default=1,
+                    help="max pitches to one brand across the roster per week")
+    ap.add_argument("--rules", type=Path, default=ROOT / "config/nil_rules.json")
+    ap.add_argument("--contact-log", type=Path, default=ROOT / "data/contact_log.csv")
+    ap.add_argument("--queue", type=Path, default=ROOT / "output/review_queue.json")
     args = ap.parse_args()
+
+    if args.llm and not os.getenv("ANTHROPIC_API_KEY"):
+        sys.exit("--llm needs ANTHROPIC_API_KEY. Add it to .env (see .env.example) "
+                 "or run without --llm.")
 
     athletes = load_athletes(ROOT / "data/athletes.csv")
     brands = load_brands(ROOT / "data/brands.csv")
+    rules = load_rules(args.rules)
+    recent = load_recently_contacted(args.contact_log)
     fit_fn = llm_fit if args.llm else heuristic_fit
+    week = iso_week()
 
-    queue = []
+    # Existing queue: keep every entry, and count this week's toward the caps.
+    queue = json.loads(args.queue.read_text()) if args.queue.exists() else []
+    queued_keys = {q["key"] for q in queue}
+    this_week = [q for q in queue if q["week"] == week]
+    per_athlete = Counter(q["athlete_id"] for q in this_week)
+    per_brand = Counter(q["brand_id"] for q in this_week)
+
+    candidates = []
     for a in athletes:
         print(f"\n=== {a.name} ({a.sport}, {a.school}) ===")
-        scored = [score_pair(a, b, fit_fn) for b in brands]
+        scored = [score_pair(a, b, fit_fn, recent, rules.prohibited_for(a))
+                  for b in brands]
         for p in sorted(scored, key=lambda p: p.score or -1, reverse=True):
             label = f"{p.score:>3}" if p.score is not None else "  -"
             note = p.filtered_reason or p.fit_reasoning
             print(f"  {label}  {p.brand_name:<24} {note}")
+        candidates += [(a, p) for p in scored
+                       if p.score is not None and p.score >= args.min_score]
 
-        b_by = {b.id: b for b in brands}
-        keepers = [p for p in scored if p.score and p.score >= args.min_score]
-        for p in sorted(keepers, key=lambda p: p.score, reverse=True)[: args.top]:
-            pitch = write_pitch(a, b_by[p.brand_id], p)
-            queue.append({"score": p.score, "components": p.components,
-                          "fit_reasoning": p.fit_reasoning, **pitch.model_dump(),
-                          "athlete": a.name, "brand": p.brand_name})
+    # Best pairs first across the whole roster, so a brand capped at one pitch
+    # gets the athlete it fits best.
+    a_by_brand = {b.id: b for b in brands}
+    added, skipped = 0, Counter()
+    for a, p in sorted(candidates, key=lambda c: c[1].score, reverse=True):
+        if outreach_key(a.id, p.brand_id, week) in queued_keys:
+            skipped["already queued this week"] += 1
+            continue
+        if per_athlete[a.id] >= args.top:
+            skipped["athlete cap"] += 1
+            continue
+        if per_brand[p.brand_id] >= args.max_per_brand:
+            skipped["brand cap"] += 1
+            continue
+        pitch = write_pitch(a, a_by_brand[p.brand_id], p)
+        pitch.week = week
+        queue.append({"key": pitch.key, "score": p.score, "components": p.components,
+                      "fit_reasoning": p.fit_reasoning, **pitch.model_dump(),
+                      "athlete": a.name, "brand": p.brand_name})
+        queued_keys.add(pitch.key)
+        per_athlete[a.id] += 1
+        per_brand[p.brand_id] += 1
+        added += 1
 
-    out = ROOT / "output"
-    out.mkdir(exist_ok=True)
-    (out / "review_queue.json").write_text(json.dumps(queue, indent=2))
-    print(f"\n{len(queue)} pitches written to output/review_queue.json for review.")
+    args.queue.parent.mkdir(parents=True, exist_ok=True)
+    args.queue.write_text(json.dumps(queue, indent=2))
+    note = ", ".join(f"{n} {why}" for why, n in skipped.items())
+    print(f"\n{added} new pitches added to {args.queue} "
+          f"for week {week}" + (f" (skipped: {note})" if note else "") + ".")
 
 
 if __name__ == "__main__":

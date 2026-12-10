@@ -6,7 +6,6 @@ replace WEIGHTS with learned values.
 """
 from __future__ import annotations
 
-import math
 from typing import Callable, Optional
 
 from .models import Athlete, Brand, ScoredPair
@@ -14,17 +13,27 @@ from .models import Athlete, Brand, ScoredPair
 WEIGHTS = {"overlap": .35, "engagement": .20, "fit": .15,
            "likelihood": .15, "value": .15}
 
-# Categories most school/state NIL policies prohibit. Check your state's rules.
+# Fallback when no rules file is passed. Real runs load config/nil_rules.json,
+# which can add categories per state and per school.
 PROHIBITED_CATEGORIES = {"alcohol", "gambling", "cannabis", "tobacco", "adult"}
 
 MAX_LIKELIHOOD_SIGNALS = 3
 TARGET_DEAL_VALUE = 5_000  # dollars; deals at or above this score 1.0
 
+# Average gap (in share points) between athlete audience and brand target at
+# which overlap scores 0. A 0.4 gap means e.g. 30% female vs 70% female.
+OVERLAP_MAX_GAP = 0.4
 
-def cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(y * y for y in b))
-    return dot / (na * nb) if na and nb else 0.0
+
+def audience_overlap(a: list[float], b: list[float]) -> float:
+    """0-1 similarity of two demographic share vectors.
+
+    Uses the mean absolute gap rather than cosine similarity: every share is
+    positive, so cosine scored nearly every pair above 0.8 and could not tell
+    a good audience match from a poor one.
+    """
+    gap = sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+    return max(0.0, 1 - gap / OVERLAP_MAX_GAP)
 
 
 def tier_benchmark(followers: int) -> float:
@@ -47,12 +56,17 @@ def likelihood_signals(a: Athlete, b: Brand) -> int:
     signals = 0
     if b.recent_athlete_deals > 0:
         signals += 1
-    if b.local_to and (b.local_to.lower() in a.school.lower()
-                       or b.local_to.lower() in {"wisconsin", "milwaukee"}):
+    if is_local(a, b):
         signals += 1
     if set(a.interests) & set(b.interests):
         signals += 1
     return signals
+
+
+def is_local(a: Athlete, b: Brand) -> bool:
+    """Brand is local to the athlete's city, state, or school."""
+    place = b.local_to.strip().lower()
+    return bool(place) and place in {a.city.lower(), a.state.lower(), a.school.lower()}
 
 
 def heuristic_fit(a: Athlete, b: Brand) -> tuple[int, str]:
@@ -66,8 +80,9 @@ def heuristic_fit(a: Athlete, b: Brand) -> tuple[int, str]:
 
 
 def hard_filter(a: Athlete, b: Brand,
-                recently_contacted: set[tuple[str, str]]) -> Optional[str]:
-    if b.category.lower() in PROHIBITED_CATEGORIES:
+                recently_contacted: set[tuple[str, str]],
+                prohibited: set[str] = PROHIBITED_CATEGORIES) -> Optional[str]:
+    if b.category.lower() in {c.lower() for c in prohibited}:
         return f"Prohibited category: {b.category}"
     conflicts = set(a.existing_sponsors) & set(b.competitor_of)
     if conflicts:
@@ -79,16 +94,18 @@ def hard_filter(a: Athlete, b: Brand,
 
 def score_pair(a: Athlete, b: Brand,
                fit_fn: Callable[[Athlete, Brand], tuple[int, str]] = heuristic_fit,
-               recently_contacted: Optional[set[tuple[str, str]]] = None) -> ScoredPair:
+               recently_contacted: Optional[set[tuple[str, str]]] = None,
+               prohibited: Optional[set[str]] = None) -> ScoredPair:
     base = dict(athlete_id=a.id, brand_id=b.id,
                 athlete_name=a.name, brand_name=b.name)
-    reason = hard_filter(a, b, recently_contacted or set())
+    reason = hard_filter(a, b, recently_contacted or set(),
+                         PROHIBITED_CATEGORIES if prohibited is None else prohibited)
     if reason:
         return ScoredPair(**base, score=None, filtered_reason=reason)
 
     fit_rating, fit_reason = fit_fn(a, b)
     components = {
-        "overlap": cosine(a.demo_vector(), b.demo_vector()),
+        "overlap": audience_overlap(a.demo_vector(), b.demo_vector()),
         "engagement": min(a.engagement_rate / tier_benchmark(a.followers), 2) / 2,
         "fit": (fit_rating - 1) / 4,
         "likelihood": likelihood_signals(a, b) / MAX_LIKELIHOOD_SIGNALS,

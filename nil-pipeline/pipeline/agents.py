@@ -22,7 +22,11 @@ def _client():
 
 
 def _ask_json(model: str, prompt: str, max_tokens: int = 800) -> dict:
-    msg = _client().messages.create(
+    client = _client()
+    if client is None:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set. Add it to .env "
+                           "(see .env.example) or run without --llm.")
+    msg = client.messages.create(
         model=model, max_tokens=max_tokens,
         messages=[{"role": "user", "content": prompt}],
     )
