@@ -39,6 +39,8 @@ class Brand(BaseModel):
     id: str
     name: str
     category: str
+    contact_name: str = ""
+    contact_email: str = ""     # where approved pitches are sent
     hq_region: str
     target_18_24: float
     target_25_34: float

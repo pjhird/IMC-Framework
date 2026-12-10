@@ -52,7 +52,8 @@ def human_review(state: PipelineState) -> PipelineState:
 
 
 def send_and_log(state: PipelineState) -> PipelineState:
-    # TODO: send via Gmail/Outlook, log to CRM, key by (athlete, brand, week).
+    # Phase 3 sending lives in pipeline/sending.py (send.py runs it). Wire it in
+    # here with the phase 4 state store.
     return state
 
 

@@ -7,7 +7,10 @@ when, in each entry's `history` (the audit trail).
 Status moves:
     pending_review -> approved | rejected     (approve / reject)
     approved | rejected -> pending_review     (reopen)
-    sent                                      (set by the sender in phase 3; final)
+    approved -> sending -> sent               (pipeline/sending.py; sent is final)
+
+`sending` means a send was started; it never changes back by itself (see
+pipeline/sending.py). While a pitch is sending or sent, review refuses it.
 
 Subject and body can be edited only while a pitch is pending review, so an
 approved pitch is always exactly what the reviewer saw.
@@ -18,14 +21,42 @@ import json
 import os
 import tempfile
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 ACTIONS = {"approve": "approved", "reject": "rejected", "reopen": "pending_review",
            "edit": None}
-FINAL_STATUSES = {"sent"}
-_lock = threading.Lock()
+FINAL_STATUSES = {"sent", "sending"}
+_thread_lock = threading.RLock()
+
+
+@contextmanager
+def queue_lock(path: Path):
+    """Hold the queue while reading, changing and saving it.
+
+    Locks across threads and across programs (run.py, review_server.py and
+    send.py can run at the same time), using a lock file beside the queue.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _thread_lock, open(path.with_name(path.name + ".lock"), "a+") as f:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
 
 
 class ReviewError(ValueError):
@@ -64,14 +95,14 @@ def review(path: Path, key: str, action: str, reviewer: str,
     if action not in ACTIONS:
         raise ReviewError(f"Unknown action: {action}")
 
-    with _lock:
+    with queue_lock(path):
         queue = load_queue(path)
         entry = next((q for q in queue if q.get("key") == key), None)
         if entry is None:
             raise ReviewError(f"No pitch with key {key}")
         status = entry.get("status", "pending_review")
         if status in FINAL_STATUSES:
-            raise ReviewError(f"Pitch is {status} and can no longer change.")
+            raise ReviewError(f"Pitch is {status} and can no longer change here.")
 
         changes = {}
         for field, value in (("subject", subject), ("body", body)):

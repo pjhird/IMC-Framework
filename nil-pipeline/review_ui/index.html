@@ -29,7 +29,7 @@
   header button { background: transparent; color: var(--paper); border-color: #5A6A8A; }
   main { display: grid; grid-template-columns: 400px 1fr; min-height: calc(100vh - 56px); }
   nav { border-right: 1px solid var(--line); background: var(--card); }
-  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 6px; }
   .tabs button { flex: 1; border: 0; border-radius: 0; background: none; padding: 10px 4px;
                  white-space: nowrap; font-size: 14px;
                  border-bottom: 3px solid transparent; }
@@ -49,7 +49,7 @@
   .status.pending_review { color: var(--orange-text); }
   .status.approved { color: var(--green); }
   .status.rejected { color: var(--red); }
-  .status.sent { color: var(--navy); }
+  .status.sent, .status.sending { color: var(--navy); }
   h2 { margin: 8px 0 4px; font-size: 24px; }
   .reason { color: var(--ink); margin: 0 0 16px; }
   .components { display: grid; grid-template-columns: 150px 1fr 48px; gap: 6px 12px;
@@ -92,9 +92,9 @@
 <script>
 "use strict";
 const STATUS_LABEL = { pending_review: "Pending review", approved: "Approved",
-                       rejected: "Rejected", sent: "Sent" };
+                       rejected: "Rejected", sending: "Sending", sent: "Sent" };
 const TABS = [["pending_review", "Pending"], ["approved", "Approved"],
-              ["rejected", "Rejected"], ["all", "All"]];
+              ["rejected", "Rejected"], ["sent", "Sent"], ["all", "All"]];
 const COMPONENTS = [["overlap", "Audience overlap"], ["engagement", "Engagement"],
                     ["fit", "Brand fit"], ["likelihood", "Deal likelihood"], ["value", "Est. value"]];
 let queue = [], tab = "pending_review", currentKey = null, dirty = false;
@@ -113,7 +113,7 @@ function el(tag, props = {}, ...kids) {
 }
 const statusOf = (q) => q.status || "pending_review";
 const visible = () => queue
-  .filter((q) => tab === "all" || statusOf(q) === tab)
+  .filter((q) => tab === "all" || statusOf(q) === tab || (tab === "sent" && statusOf(q) === "sending"))
   .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
 $("reviewer").value = localStorage.getItem("nil-reviewer") || "";
@@ -139,7 +139,7 @@ async function load() {
 function render() {
   const n = (s) => queue.filter((q) => statusOf(q) === s).length;
   $("counts").textContent = `${n("pending_review")} pending · ${n("approved")} approved · ` +
-                            `${n("rejected")} rejected · ${queue.length} total`;
+                            `${n("rejected")} rejected · ${n("sent")} sent · ${queue.length} total`;
   $("tabs").replaceChildren(...TABS.map(([id, label]) => el("button", {
     type: "button", role: "tab", "aria-selected": String(tab === id),
     text: id === "all" ? label : `${label} (${n(id)})`,
@@ -201,6 +201,8 @@ function renderDetail(q) {
        el("button", { type: "button", class: "reject", text: "Reject", onclick: () => act("reject") }),
        el("button", { type: "button", text: "Save edits", onclick: () => act("edit") }), note]
     : status === "sent" ? [el("span", { class: "meta", text: "Sent pitches can't be changed." })]
+    : status === "sending" ? [el("span", { class: "meta",
+        text: "A send was started and not confirmed. Check the Sent folder, then settle it with send.py --resolve." })]
     : [el("button", { type: "button", text: "Reopen for review", onclick: () => act("reopen") }), note];
 
   const hist = q.history || [];
@@ -218,16 +220,24 @@ function renderDetail(q) {
       })),
     el("label", { class: "field", for: "subject", text: "Subject" }), subject,
     el("label", { class: "field", for: "body", text: "Email" }), body,
-    editable ? null : el("p", { class: "note", text: "Reopen the pitch to edit it." }),
+    status === "approved" || status === "rejected"
+      ? el("p", { class: "note", text: "Reopen the pitch to edit it." }) : null,
     el("div", { class: "actions" }, ...buttons),
     q.reviewed_by ? el("p", { class: "reviewed",
-      text: `${STATUS_LABEL[status]} by ${q.reviewed_by} on ${new Date(q.reviewed_at).toLocaleString()}` }) : null,
+      text: `${status === "rejected" ? "Rejected" : "Approved"} by ${q.reviewed_by} on ${new Date(q.reviewed_at).toLocaleString()}` }) : null,
+    q.sent_at ? el("p", { class: "reviewed",
+      text: `Sent to ${q.sent_to || "?"} via ${q.mailer || "?"} by ${q.sent_by || "?"} on ${new Date(q.sent_at).toLocaleString()}` +
+            (q.crm_logged_at ? ` · logged to ${q.crm} CRM` : "") }) : null,
+    q.crm_error ? el("p", { class: "msg error", text: `CRM not updated: ${q.crm_error} Run send.py --retry-crm.` }) : null,
+    q.last_error && status === "approved" ? el("p", { class: "msg error",
+      text: `Last send attempt failed: ${q.last_error}` }) : null,
     msg,
     el("details", hist.length ? { open: "" } : {},
       el("summary", { text: `History (${hist.length})` }),
       el("ul", {}, ...(hist.length ? hist.slice().reverse().map((h) => el("li", {
         text: `${new Date(h.at).toLocaleString()} · ${h.by} · ${h.action}` +
-              (h.edited ? ` (edited ${h.edited.join(", ")})` : "") + (h.note ? ` — “${h.note}”` : ""),
+              (h.edited ? ` (edited ${h.edited.join(", ")})` : "") + (h.note ? ` — “${h.note}”` : "") +
+              (h.to ? ` to ${h.to}` : "") + (h.error ? ` — ${h.error}` : ""),
       })) : [el("li", { text: "No review actions yet." })]))),
   ].filter(Boolean));
 }

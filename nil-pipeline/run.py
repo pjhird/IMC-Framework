@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 from pipeline.agents import llm_fit, write_pitch
 from pipeline.models import (iso_week, load_athletes, load_brands,
                              load_recently_contacted, load_rules, outreach_key)
-from pipeline.review import load_queue, save_queue
+from pipeline.review import load_queue, queue_lock, save_queue
 from pipeline.scoring import heuristic_fit, score_pair
 
 ROOT = Path(__file__).parent
@@ -72,7 +72,7 @@ def main() -> None:
     # Best pairs first across the whole roster, so a brand capped at one pitch
     # gets the athlete it fits best.
     a_by_brand = {b.id: b for b in brands}
-    added, skipped = 0, Counter()
+    new_entries, skipped = [], Counter()
     for a, p in sorted(candidates, key=lambda c: c[1].score, reverse=True):
         if outreach_key(a.id, p.brand_id, week) in queued_keys:
             skipped["already queued this week"] += 1
@@ -85,15 +85,21 @@ def main() -> None:
             continue
         pitch = write_pitch(a, a_by_brand[p.brand_id], p, use_llm=args.llm)
         pitch.week = week
-        queue.append({"key": pitch.key, "score": p.score, "components": p.components,
+        new_entries.append({"key": pitch.key, "score": p.score, "components": p.components,
                       "fit_reasoning": p.fit_reasoning, **pitch.model_dump(),
                       "athlete": a.name, "brand": p.brand_name})
         queued_keys.add(pitch.key)
         per_athlete[a.id] += 1
         per_brand[p.brand_id] += 1
-        added += 1
 
-    save_queue(args.queue, queue)
+    # Drafting can take a while (Claude calls), so merge into the queue as it
+    # is now, under the lock, in case a reviewer changed it meanwhile.
+    with queue_lock(args.queue):
+        queue = load_queue(args.queue)
+        keys = {q["key"] for q in queue}
+        fresh = [e for e in new_entries if e["key"] not in keys]
+        save_queue(args.queue, queue + fresh)
+    added = len(fresh)
     note = ", ".join(f"{n} {why}" for why, n in skipped.items())
     print(f"\n{added} new pitches added to {args.queue} "
           f"for week {week}" + (f" (skipped: {note})" if note else "") + ".")
