@@ -84,7 +84,8 @@ def hard_filter(a: Athlete, b: Brand,
                 prohibited: set[str] = PROHIBITED_CATEGORIES) -> Optional[str]:
     if b.category.lower() in {c.lower() for c in prohibited}:
         return f"Prohibited category: {b.category}"
-    conflicts = set(a.existing_sponsors) & set(b.competitor_of)
+    rivals = {c.strip().lower() for c in b.competitor_of}
+    conflicts = sorted(s for s in a.existing_sponsors if s.strip().lower() in rivals)
     if conflicts:
         return f"Conflicts with existing sponsor: {', '.join(conflicts)}"
     if (a.id, b.id) in recently_contacted:

@@ -32,6 +32,23 @@ def test_competitor_conflict_is_filtered():
     assert p.score is None and "Nike" in p.filtered_reason
 
 
+def test_competitor_conflict_ignores_case():
+    a = A["a1"].model_copy(update={"existing_sponsors": ["nike "]})
+    p = score_pair(a, B["b2"])
+    assert p.score is None and "nike" in p.filtered_reason
+
+
+def test_offline_pitch_ignores_api_key(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-not-used")
+    import pipeline.agents as agents
+    monkeypatch.setattr(agents, "_client", lambda: (_ for _ in ()).throw(
+        AssertionError("Claude called without use_llm")))
+    p = score_pair(A["a3"], B["b4"])
+    pitch = agents.write_pitch(A["a3"], B["b4"], p)
+    assert "Tyler Novak" in pitch.body
+    assert agents.classify_response("Not interested, thanks") == "declined"
+
+
 def test_prohibited_category_is_filtered():
     p = score_pair(A["a3"], B["b6"])  # brewery
     assert p.score is None and "Prohibited" in p.filtered_reason

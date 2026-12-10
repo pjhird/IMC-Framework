@@ -1,7 +1,8 @@
 """LLM-backed agents. Each has one job and returns a typed result.
 
-If ANTHROPIC_API_KEY is not set, the pipeline falls back to the offline
-heuristic/template versions so you can run everything locally first.
+Claude is used only when the caller asks for it (use_llm=True, i.e.
+`run.py --llm`); otherwise the offline heuristic/template versions run, even
+if ANTHROPIC_API_KEY is set. Asking for Claude without a key raises an error.
 """
 from __future__ import annotations
 
@@ -45,8 +46,9 @@ Return JSON only: {{"rating": <1-5 integer>, "reasoning": "<one sentence>"}}"""
 
 
 # ---------- Pitch writer ----------
-def write_pitch(a: Athlete, b: Brand, pair: ScoredPair) -> Pitch:
-    if _client() is None:
+def write_pitch(a: Athlete, b: Brand, pair: ScoredPair,
+                use_llm: bool = False) -> Pitch:
+    if not use_llm:
         return _template_pitch(a, b)
     prompt = f"""Write a short, specific NIL partnership pitch email from a sports agent
 to the marketing lead at {b.name}. Cite real numbers from the athlete data.
@@ -77,9 +79,9 @@ def _template_pitch(a: Athlete, b: Brand) -> Pitch:
 
 
 # ---------- Response classifier (inbound loop) ----------
-def classify_response(email_text: str) -> str:
+def classify_response(email_text: str, use_llm: bool = False) -> str:
     """Returns one of: interested | needs_info | declined | other."""
-    if _client() is None:
+    if not use_llm:
         t = email_text.lower()
         if any(w in t for w in ("not interested", "no budget", "pass")):
             return "declined"
