@@ -9,6 +9,7 @@ pitch for human approval before anything is sent.
 - `python run.py` — offline run (no API key needed), adds new pitches to `output/review_queue.json`.
   Re-running in the same week adds nothing already queued. Flags: `--max-per-brand` (default 1), `--top`, `--min-score`.
 - `python run.py --llm` — uses Claude for fit scoring and pitch writing (needs `ANTHROPIC_API_KEY` in `.env`)
+- `python review_server.py` — review UI at http://127.0.0.1:8765 (approve / edit / reject / reopen the queue; never sends)
 - `pytest` — run tests
 
 ## Layout
@@ -18,6 +19,8 @@ pitch for human approval before anything is sent.
 - `pipeline/scoring.py` — hard filters + weighted 0–100 score
 - `pipeline/agents.py` — LLM agents: fit rater, pitch writer, response classifier (offline fallbacks included)
 - `pipeline/graph.py` — LangGraph outbound loop with `interrupt_before=["review"]`
+- `pipeline/review.py` — the only code that changes a pitch's review status; records reviewer + time in each entry's `history`
+- `review_server.py` + `review_ui/index.html` — Phase 2 review UI (stdlib HTTP server, one page, plain JS)
 - `run.py` — Phase 1 CLI runner
 - `docs/architecture.md` — full design: stages, scoring logic, architecture, build order
 
@@ -36,6 +39,9 @@ regression on logged outcomes.
 
 ## Rules
 - Nothing is ever sent without human approval. Keep the review gate.
+  Only `status == "approved"` pitches may be sent; edits are allowed only while
+  `pending_review`, so an approved pitch is exactly what the reviewer saw.
+  `sent` is final.
 - Every agent returns a typed Pydantic model; fail loudly on bad output.
 - Outreach is idempotent, keyed by (athlete_id, brand_id, week).
 - Use the fast model for classification, the strong model for fit + writing.
@@ -43,7 +49,7 @@ regression on logged outcomes.
 
 ## Build order
 1. ✅ Scoring + drafting from CSV (this repo today)
-2. Review UI (Retool or small React app) reading the queue
+2. ✅ Review UI: `review_server.py` (local page; approve/edit/reject/reopen with audit history)
 3. Sending via Gmail/Outlook + CRM logging (HubSpot)
 4. Postgres state store + LangGraph checkpointer
 5. Inbound loop: email webhook → classifier → follow-up or contract summary

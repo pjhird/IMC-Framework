@@ -10,7 +10,6 @@ key already in the queue is never drafted again, so reviewer edits survive.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from collections import Counter
@@ -21,6 +20,7 @@ from dotenv import load_dotenv
 from pipeline.agents import llm_fit, write_pitch
 from pipeline.models import (iso_week, load_athletes, load_brands,
                              load_recently_contacted, load_rules, outreach_key)
+from pipeline.review import load_queue, save_queue
 from pipeline.scoring import heuristic_fit, score_pair
 
 ROOT = Path(__file__).parent
@@ -51,7 +51,7 @@ def main() -> None:
     week = iso_week()
 
     # Existing queue: keep every entry, and count this week's toward the caps.
-    queue = json.loads(args.queue.read_text()) if args.queue.exists() else []
+    queue = load_queue(args.queue)
     queued_keys = {q["key"] for q in queue}
     this_week = [q for q in queue if q["week"] == week]
     per_athlete = Counter(q["athlete_id"] for q in this_week)
@@ -93,8 +93,7 @@ def main() -> None:
         per_brand[p.brand_id] += 1
         added += 1
 
-    args.queue.parent.mkdir(parents=True, exist_ok=True)
-    args.queue.write_text(json.dumps(queue, indent=2))
+    save_queue(args.queue, queue)
     note = ", ".join(f"{n} {why}" for why, n in skipped.items())
     print(f"\n{added} new pitches added to {args.queue} "
           f"for week {week}" + (f" (skipped: {note})" if note else "") + ".")
